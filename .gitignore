@@ -1,0 +1,6 @@
+/target
+/classifier/
+
+# Large model weights — download from HuggingFace:
+# https://huggingface.co/addyo07/distilbert-query-classifier
+models/model_quantized.onnx
