@@ -1,123 +1,129 @@
 # Query Sieve
 
-**Filter chit-chat from durable knowledge.** A lightweight binary classifier that categorizes user queries as **GENERIC** (no durable knowledge — greetings, commands, chit-chat) or **SEMANTIC** (contains facts, preferences, relationships worth storing).
+**High-Performance Neural Query Classifiers for Realtime Voice AI & Durable Memory**
 
-Powered by DistilBERT multilingual (134M params), INT8 quantized, <17ms P99 on CPU.
+`query-sieve` is a Rust crate providing sub-20ms CPU inference engines for pre-retrieval scope routing and intent filtering across English, Devanagari Hindi, and code-switched Hinglish.
 
-## Model Weights
+---
 
-The pre-trained model is hosted on HuggingFace:
+## 🚀 Classifiers & Models Included
 
-- **Model**: [addyo07/distilbert-query-classifier](https://huggingface.co/addyo07/distilbert-query-classifier)
-- **Dataset**: [addyo07/query-classification-dataset](https://huggingface.co/datasets/addyo07/query-classification-dataset)
+### 1. `MemoryScopeClassifier` (4-Class Pre-Retrieval Scope Router)
 
-Download the model files:
+Classifies user queries into 4 pre-retrieval memory scopes using a fine-tuned **ModernBERT INT8 ONNX** model:
+- **`ChitChat`** (Label 0): Casual conversation, greetings, humor, identity questions.
+- **`User`** (Label 1): Personal facts, user preferences, core profile updates.
+- **`Domain`** (Label 2): Code, math, domain tasks, technical inquiries (**Primary Default**).
+- **`Temporal`** (Label 3): Time-sensitive queries, schedules, dates, reminders, past session history.
 
-```bash
-# Using huggingface-cli
-huggingface-cli download addyo07/distilbert-query-classifier --local-dir ./models
+Includes calibrated confidence thresholding ($\tau^* = 0.81$) that safely defaults low-confidence predictions to **`Domain`**, achieving **98.08% Non-Default Label Precision**.
 
-# Or just the ONNX + tokenizer
-wget https://huggingface.co/addyo07/distilbert-query-classifier/resolve/main/model_quantized.onnx -O ./models/model_quantized.onnx
-wget https://huggingface.co/addyo07/distilbert-query-classifier/resolve/main/tokenizer.json -O ./models/tokenizer.json
-wget https://huggingface.co/addyo07/distilbert-query-classifier/resolve/main/config.json -O ./models/config.json
-```
+#### Performance & Benchmark Metrics
+| Metric | Value | Target / SLA |
+|---|---|---|
+| **Holdout Test Accuracy** | **96.60%** (2,201 test items) | ≥ 85.0% |
+| **Calibrated Accuracy ($\tau^* = 0.81$)** | **91.60%** | ≥ 90.0% |
+| **Non-Default Label Precision** | **98.08%** | ≥ 98.0% |
+| **Uncertainty Fallback Rate** | **6.00%** | ≤ 10.0% |
+| **Rust CPU P50 Latency (Local Desktop)** | **17.84 ms / query** | 10–30 ms |
+| **Rust CPU P95 Latency (Local Desktop)** | **27.72 ms / query** | < 40 ms |
+| **Rust CPU P99 Latency (Local Desktop)** | **52.27 ms / query** | < 50 ms |
+| **INT8 ONNX File Size** | **143.67 MB** | < 150 MB |
 
-## Performance
+#### HuggingFace Repositories
+- **Model**: [`addyo07/query-scope-classifier`](https://huggingface.co/addyo07/query-scope-classifier)
+- **Dataset**: [`addyo07/query-classification-dataset`](https://huggingface.co/datasets/addyo07/query-classification-dataset) (`v2/memory_scope_golden_v1.json`)
 
+---
+
+### 2. `GenericSemanticClassifier` (2-Class Binary Chit-Chat Filter)
+
+Filters casual chit-chat vs semantic facts:
+- **`Generic`**: Greetings, filler, commands, chit-chat (no durable value).
+- **`Semantic`**: Facts, preferences, durable details worth storing.
+
+#### Performance & Benchmark Metrics
 | Metric | Value |
-|--------|-------|
-| Test accuracy | **98.39%** |
-| Precision | 0.9844 |
-| Recall | 0.9834 |
-| F1 score | 0.9839 |
+|---|---|
+| **Test Accuracy** | **98.39%** (12,044 test items) |
+| **Precision** | **0.9844** |
+| **Recall** | **0.9834** |
+| **F1 Score** | **0.9839** |
+| **Multi-Thread P50 Latency** | **8.39 ms / query** |
+| **Single-Thread P50 Latency** | **14.81 ms / query** |
 
-### Latency (CPU only)
+#### HuggingFace Repositories
+- **Model**: [`addyo07/distilbert-query-classifier`](https://huggingface.co/addyo07/distilbert-query-classifier)
+- **Dataset**: [`addyo07/query-classification-dataset`](https://huggingface.co/datasets/addyo07/query-classification-dataset) (`v1/query_classification_golden_v1.json`)
 
-| Mode | P50 | P99 | Target |
-|------|-----|-----|--------|
-| Multi-thread | 8.39 ms | 11.81 ms | <50ms ✓ |
-| Single-thread | 14.81 ms | 16.87 ms | <50ms ✓ |
+---
 
-Benchmarked on AMD Ryzen with `intra_op_threads=1` for single-thread mode.
-
-## Usage
-
-### Rust (primary)
-
-```toml
-[dependencies]
-query-sieve = { git = "https://github.com/your-org/query-sieve" }
-```
+## 💻 Rust Code Usage
 
 ```rust
-use query_sieve::{GenericSemanticClassifier, Classification, ClassifierConfig};
+use query_sieve::{MemoryScopeClassifier, MemoryScope, GenericSemanticClassifier, Classification, ClassifierConfig};
 
-// Default (multi-thread)
-let classifier = GenericSemanticClassifier::load(
-    "models/model_quantized.onnx",
-    "models/tokenizer.json",
-)?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // ------------------------------------------------------------------------
+    // 1. MemoryScopeClassifier (4-Class Router)
+    // ------------------------------------------------------------------------
+    let scope_classifier = MemoryScopeClassifier::load(
+        "~/.vox/models/classifier/modernbert_memory_scope/model_quantized.onnx",
+        "~/.vox/models/classifier/modernbert_memory_scope/tokenizer.json",
+    )?;
 
-// Single-thread mode
-let config = ClassifierConfig {
-    model_path: "models/model_quantized.onnx".into(),
-    tokenizer_path: "models/tokenizer.json".into(),
-    intra_op_threads: 1,
-    ..Default::default()
-};
-let classifier = GenericSemanticClassifier::load_with_config(config)?;
+    let scope = scope_classifier.classify("aaj sham ko mera schedule kya hai?")?;
+    match scope {
+        MemoryScope::ChitChat => println!("Route to ChitChat Handler"),
+        MemoryScope::User => println!("Route to User Profile Memory"),
+        MemoryScope::Domain => println!("Route to Domain Knowledge Base"),
+        MemoryScope::Temporal => println!("Route to Session History / Calendar"),
+    }
 
-// Classify
-let result = classifier.classify("my name is John")?;
-match result {
-    Classification::Semantic => println!("→ store in memory"),
-    Classification::Generic => println!("→ skip, no durable value"),
+    // ------------------------------------------------------------------------
+    // 2. Custom Configurable Limits
+    // ------------------------------------------------------------------------
+    let config = ClassifierConfig {
+        model_path: "~/.vox/models/classifier/modernbert_memory_scope/model_quantized.onnx".into(),
+        tokenizer_path: "~/.vox/models/classifier/modernbert_memory_scope/tokenizer.json".into(),
+        max_token_length: Some(32),              // Max tokens passed to ONNX (None = unlimited)
+        max_input_chars: Some(512),             // Max input string length (None = unlimited)
+        max_words_for_classification: None,     // Word bypass threshold (None = disabled)
+        intra_op_threads: 4,
+    };
+    let custom_classifier = MemoryScopeClassifier::load_with_config(config)?;
+
+    // ------------------------------------------------------------------------
+    // 3. GenericSemanticClassifier (2-Class Binary Filter)
+    // ------------------------------------------------------------------------
+    let generic_classifier = GenericSemanticClassifier::load(
+        "~/.vox/models/classifier/distilbert-query-classifier/model_quantized.onnx",
+        "~/.vox/models/classifier/distilbert-query-classifier/tokenizer.json",
+    )?;
+
+    let result = generic_classifier.classify("my name is John")?;
+    if result.is_semantic() {
+        println!("Store in memory graph");
+    }
+
+    Ok(())
 }
-
-// Get raw logits
-let (classification, logits) = classifier.classify_raw("I love spicy food")?;
 ```
 
-### Python (for prototyping)
+---
 
-```python
-from transformers import AutoTokenizer
-import onnxruntime as ort
-import numpy as np
-
-tokenizer = AutoTokenizer.from_pretrained("addyo07/distilbert-query-classifier")
-session = ort.InferenceSession("model_quantized.onnx")
-
-def classify(text: str) -> str:
-    inputs = tokenizer(text, return_tensors="np", max_length=64, truncation=True, padding="max_length")
-    logits = session.run(None, {
-        "input_ids": inputs["input_ids"].astype(np.int64),
-        "attention_mask": inputs["attention_mask"].astype(np.int64),
-    })[0]
-    return "SEMANTIC" if np.argmax(logits) == 1 else "GENERIC"
-```
-
-## How It Works
-
-1. **Short sentences (≤10 words)**: Passed through the DistilBERT ONNX model for classification.
-2. **Long sentences (>10 words)**: Automatically return SEMANTIC without model inference — long sentences almost always contain durable information, and this saves latency.
-3. **Empty input**: Returns an error.
-
-## Training
-
-Fine-tuned on 12,044 synthetic examples (3,003 en_generic, 3,017 en_semantic, 3,019 hi_generic, 3,005 hi_semantic) generated by llama3.1:8b. Trained on RTX 5070 Ti, 5 epochs, batch size 32.
-
-See [`classifier/`](./classifier/) for the Python training pipeline.
-
-## Tests
+## 🧪 Running Tests
 
 ```bash
-cargo test -- --test-threads=4
+cargo test
 ```
 
-Includes English/Hindi generic and semantic queries, long-sentence bypass, and latency benchmarks.
+Includes dedicated integration test suites:
+- `tests/generic_classifier_test.rs`
+- `tests/memory_scope_test.rs`
 
-## License
+---
+
+## 📜 License
 
 MIT

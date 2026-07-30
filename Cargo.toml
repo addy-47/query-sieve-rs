@@ -1,10 +1,10 @@
 [package]
 name = "query-sieve"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Generic vs Semantic query classifier. DistilBERT multilingual ONNX INT8, <17ms P99 CPU. Filters chit-chat from durable knowledge."
-repository = "https://huggingface.co/query-sieve/query-sieve-classifier"
-homepage = "https://huggingface.co/query-sieve/query-sieve-classifier"
+description = "High-performance neural query classifiers for pre-retrieval scope routing (ModernBERT MemoryScope) and chit-chat filtering (DistilBERT). Sub-20ms CPU ONNX INT8."
+repository = "https://github.com/addy-47/query-sieve-rs"
+homepage = "https://huggingface.co/addyo07/query-scope-classifier"
 
 [lib]
 name = "query_sieve"
